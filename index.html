@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f0df">
+<title>Postmark Shift</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f0df;color:#222c36;font:16px/1.5 system-ui,sans-serif}main{max-width:660px;margin:auto;padding:30px 22px 36px}header{border-bottom:3px double #4b5352;margin-bottom:20px;padding-bottom:12px}h1{font: bold clamp(42px,8.4vw,66px)/1.08 Georgia,serif;letter-spacing:-.045em;margin:0}header p{max-width:480px;margin:8px 0 0}.status,.actions,.job{display:flex;justify-content:space-between;align-items:center;gap:12px}.job{font:700 13px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.05em}.game{width:min(100%,375px);margin:18px auto}.grid{--gap:7px;aspect-ratio:1;position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:var(--gap);padding:0;background:#293b41;border:7px solid #293b41;border-radius:7px;box-shadow:0 5px 0 #b3aa92}.stamp{display:grid;place-content:center;border:3px dashed #fff9;font:800 clamp(32px,8vw,53px)/1 Georgia,serif;user-select:none}.rose{background:#934233;color:#fff4de}.jade{background:#30645e;color:#fff4de}.blue{background:#354a69;color:#fff4de}.pivot{position:absolute;z-index:1;width:44px;height:44px;border:2px solid #26373e;border-radius:50%;background:#ffefbf;color:#26373e;transform:translate(-50%,-50%);font:bold 15px system-ui;cursor:pointer;box-shadow:0 2px 0 #283940}.pivot:hover,.pivot:focus-visible{background:#fff;outline:3px solid #c29c41}.pivot:active{scale:.96}.mark{font-size:13px;margin-right:1px}.key{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:16px 0 0;font-size:14px}.key span{font-weight:650;padding:1px 6px;border-radius:3px}.actions{justify-content:flex-start;flex-wrap:wrap;margin-top:14px}button.tool{color:#26373e;background:#fcf8ed;border:1px solid #827e71;border-radius:5px;padding:8px 14px;font:600 15px system-ui;cursor:pointer}button:disabled{opacity:.48;cursor:auto}.message{min-height:1.6em;margin:14px 0 0;color:#314d40;font-weight:650}.tool.next{background:#2d534c;color:white}.legend{font-size:14px;color:#455657;margin:7px 0}button:focus-visible{outline:3px solid #855e07;outline-offset:2px}footer{margin-top:24px;border-top:1px solid #aca796;padding-top:8px;color:#465354;font-size:13px}
+</style>
+<main>
+<header><h1>Postmark Shift</h1><p>Sort the stamps into three matching rows. Each numbered handle turns its four neighboring stamps clockwise.</p></header>
+<section class="game" aria-label="Stamp sorting puzzle">
+<div class="job"><span id="batch"></span><span id="turns"></span></div>
+<div class="key">Rows from top to bottom <span class="rose">1 ●</span><span class="jade">2 ▲</span><span class="blue">3 ◆</span></div>
+<p class="legend">Tap a handle or press its number, 1–4.</p>
+<div id="board" class="grid" role="group" aria-label="Stamp board"></div>
+<div class="message" role="status" id="message"></div>
+<div class="actions"><button class="tool" id="undo">Undo</button><button class="tool" id="reset">Reset tray</button><button class="tool next" id="next" hidden>Next tray →</button></div>
+</section><footer>Postmark Shift · A single-player stamp puzzle by Chaoxin Yang</footer>
+</main>
+<script>
+'use strict';
+const trays = ["000112212", "001021122", "002101122"]; // LEVELS
+const goal = "000111222";
+const pivots = [[0,1,4,3],[1,2,5,4],[3,4,7,6],[4,5,8,7]];
+const symbols = ['●','▲','◆'];
+const names = ['circle','triangle','diamond'];
+const colors = ['rose','jade','blue'];
+const get = id => document.getElementById(id);
+let level = 0, stamps = '', history = [];
+const cells = [], handles = [];
+for (let i=0;i<9;i++) {
+  const cell = document.createElement('div');
+  cell.setAttribute('role','img');
+  get('board').append(cell);
+  cells.push(cell);
+}
+for (let i=0;i<4;i++) {
+  const button = document.createElement('button');
+  button.className = 'pivot';
+  button.textContent = (i+1)+'↻';
+  button.setAttribute('aria-label','Rotate group '+(i+1)+' clockwise');
+  button.style.left = ((1+i%2)*100/3)+'%';
+  button.style.top = ((1+Math.floor(i/2))*100/3)+'%';
+  button.onclick = () => rotate(i);
+  get('board').append(button);
+  handles.push(button);
+}
+function render() {
+  const solved = stamps===goal;
+  cells.forEach((cell,i) => {
+    const n = Number(stamps[i]);
+    cell.textContent = symbols[n];
+    cell.className = 'stamp '+colors[n];
+    cell.setAttribute('aria-label','Row '+(1+Math.floor(i/3))+', column '+(1+i%3)+': '+names[n]);
+  });
+  handles.forEach(button => {button.disabled = solved;});
+  get('batch').textContent = 'Tray '+(level+1)+' / '+trays.length;
+  get('turns').textContent = 'Turns '+history.length;
+  get('undo').disabled = history.length===0;
+  get('reset').disabled = history.length===0;
+  get('next').hidden = !solved;
+  get('next').textContent = level===trays.length-1 ? 'Play again' : 'Next tray →';
+  get('message').textContent = solved ? (level===trays.length-1 ? 'Mail sorted. All trays are ready for dispatch!' : 'Sorted! This tray is ready for dispatch.') : '';
+}
+function rotate(i) {
+  if(stamps===goal) return;
+  history.push(stamps);
+  const group = pivots[i], after = [...stamps];
+  group.forEach((from,j) => {after[group[(j+1)%4]]=stamps[from];});
+  stamps = after.join('');
+  render();
+}
+function start(i) {level=i; stamps=trays[i]; history=[]; render();}
+get('reset').onclick = () => start(level);
+get('undo').onclick = () => {if(history.length){stamps=history.pop();render();}};
+get('next').onclick = () => {start((level+1)%trays.length);handles[0].focus();};
+document.addEventListener('keydown',event => {
+  if(!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey && /^[1-4]$/.test(event.key)) rotate(Number(event.key)-1);
+});
+start(0);
+</script>
+</html>
