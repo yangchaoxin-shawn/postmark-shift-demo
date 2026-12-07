@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f0df">
+<title>Postmark Shift</title>
+<style>
+* {box-sizing:border-box}
+:root {--paper:#f6f0df;--ink:#25373d;--cream:#fff5d8;--line:#948b70}
+body {margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,serif}
+main {min-height:100vh;min-height:100svh;display:grid;align-content:center;justify-content:center;
+  grid-template-areas:"head" "board" "panel";gap:clamp(10px,2vh,22px);padding:12px}
+header {grid-area:head;display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:3px double var(--line);padding-bottom:8px}
+h1 {margin:0;font-size:clamp(26px,6.6vw,52px);letter-spacing:-.055em;line-height:1}
+.dots {display:flex;gap:6px}
+.dots i {width:10px;height:10px;border-radius:50%;border:1.6px solid var(--ink)}
+.dots .done {background:#30645e}
+.dots .current {background:var(--ink);outline:1px solid var(--ink);outline-offset:2px}
+#board {grid-area:board;position:relative;width:min(88vw,50vh,444px);aspect-ratio:1;border:6px solid var(--ink);border-radius:7px;background:var(--ink);
+  display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);gap:5px;box-shadow:0 4px 0 #b9b095}
+.stamp,.mini {display:grid;place-items:center;position:relative}
+.stamp:after {content:"";position:absolute;inset:3px;border:2px dashed #ffffff70;pointer-events:none}
+.rose {background:#934233}
+.jade {background:#30645e}
+.blue {background:#354a69}
+.stamp i,.mini i {display:block;width:34%;aspect-ratio:1;background:var(--cream)}
+.rose i {border-radius:50%}
+.jade i {clip-path:polygon(50% 0,100% 95%,0 95%)}
+.blue i {transform:scale(.8) rotate(45deg)}
+button {display:grid;place-items:center;padding:0;border:1.5px solid var(--ink);background:#fff7df;color:var(--ink);cursor:pointer;touch-action:manipulation}
+button:focus-visible {outline:3px solid #cc891f;outline-offset:2px}
+button:disabled {cursor:default}
+button svg,.target-icon {width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.pivot {position:absolute;z-index:1;border-radius:50%;width:clamp(44px,7vmin,52px);aspect-ratio:1;transform:translate(-50%,-50%);
+ background:#ffecb4;box-shadow:0 2px 0 #283940}
+.pivot:disabled {visibility:hidden}
+.stamp.group:after {border-color:var(--cream);border-style:solid}
+.stamp.changed {animation:press .18s ease-out}
+@keyframes press {from {opacity:.62} to {opacity:1}}
+.panel {grid-area:panel;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.reference {display:flex;align-items:center;gap:7px}
+.target-icon {width:21px;height:21px}
+#goal {display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);width:54px;aspect-ratio:1;gap:2px;padding:2px;background:var(--ink);border-radius:2px}
+.mini i {width:49%}
+.controls {display:flex;align-items:center;justify-content:flex-end;gap:5px}
+.controls button {width:44px;height:44px;border-radius:7px}
+.controls button:disabled {opacity:.36}
+#next {color:#fff;background:#30645e;box-shadow:0 2px 0 #193f38}
+main.solved #goal {outline:3px solid #30645e;outline-offset:2px}
+[hidden] {display:none!important}
+.sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (orientation:landscape) and (min-width:460px) {
+  main {grid-template-areas:"head board" "panel board";grid-template-columns:minmax(145px,242px) auto;grid-template-rows:auto auto;
+    align-items:center;gap:clamp(12px,3vw,42px);padding:10px 18px}
+  #board {width:min(48vw,85vh,475px)}
+  header {align-self:end;align-items:flex-start;flex-direction:column;gap:16px;padding-bottom:16px}
+  .panel {align-self:start;align-items:flex-start;flex-direction:column;gap:18px}
+  h1 {font-size:clamp(30px,5.3vw,54px)}
+}
+@media (prefers-reduced-motion:reduce) {.stamp.changed {animation:none}}
+</style>
+</head>
+<body>
+<main aria-labelledby="title">
+<header><h1 id="title">Postmark Shift</h1><div class="dots" id="progress" role="img"></div></header>
+<div id="board" aria-label="Stamp board. Rotate groups clockwise with the buttons or keys 1 to 4." role="group"></div>
+<div class="panel">
+<div class="reference" role="img" aria-label="Target. Three circles in the top row, three triangles in the middle, three diamonds in the bottom.">
+<svg class="target-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
+<div id="goal" aria-hidden="true"></div></div>
+<div class="controls">
+<button id="undo" aria-label="Undo last turn"></button>
+<button id="reset" aria-label="Reset this tray"></button>
+<button id="next" hidden></button>
+</div></div>
+<div id="status" role="status" class="sr"></div>
+</main>
+<script>
+'use strict';
+const trays = ["000112212", "001021122", "002101122"];
+const goal = "000111222";
+const pivots = [[0,1,4,3],[1,2,5,4],[3,4,7,6],[4,5,8,7]];
+const colors = ['rose','jade','blue'];
+const names = ['circle','triangle','diamond'];
+const icons = {
+  rotate: '<path d="M19 11a7 7 0 1 0-2 6m2-12v6h-6"/>',
+  undo: '<path d="m9 5-6 6 6 6M4 11h10a6 6 0 0 1 6 6"/>',
+  reset: '<path d="M5 10a7.5 7.5 0 1 1 0 6M5 4v6h6"/>',
+  next: '<path d="m4 12 4 4 6-7m2-3 5 6-5 6"/>',
+  again: '<path d="M5 10a7.5 7.5 0 1 1 0 6M5 4v6h6"/><path d="m11 10 4 2-4 2z" fill="currentColor" stroke="none"/>'
+};
+const get = id => document.getElementById(id);
+function icon(button, name) {
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[name]+'</svg>';
+}
+const cells = [], handles = [];
+let level = 0, stamps = '', history = [];
+for (let i=0;i<9;i++) {
+  const cell = document.createElement('div');
+  cell.setAttribute('role','img');
+  cell.append(document.createElement('i'));
+  cells.push(cell);
+  get('board').append(cell);
+  const guide = document.createElement('div');
+  guide.className = 'mini '+colors[Number(goal[i])];
+  guide.append(document.createElement('i'));
+  get('goal').append(guide);
+}
+function highlight(group, active) {
+  group.forEach(i => cells[i].classList.toggle('group',active));
+}
+for (let i=0;i<4;i++) {
+  const button = document.createElement('button');
+  button.className = 'pivot';
+  icon(button,'rotate');
+  button.setAttribute('aria-label','Rotate group '+(i+1)+' clockwise');
+  button.setAttribute('aria-keyshortcuts',String(i+1));
+  button.style.left = ((1+i%2)*100/3)+'%';
+  button.style.top = ((1+Math.floor(i/2))*100/3)+'%';
+  button.onclick = () => rotate(i);
+  button.onfocus = button.onpointerenter = () => highlight(pivots[i],true);
+  button.onblur = button.onpointerleave = () => highlight(pivots[i],false);
+  get('board').append(button);
+  handles.push(button);
+}
+trays.forEach(() => get('progress').append(document.createElement('i')));
+icon(get('undo'),'undo');
+icon(get('reset'),'reset');
+function render(changed = []) {
+  const solved = stamps === goal;
+  document.querySelector('main').classList.toggle('solved',solved);
+  cells.forEach((cell,i) => {
+    const n = Number(stamps[i]);
+    cell.className = 'stamp '+colors[n];
+    if (changed.includes(i)) cell.classList.add('changed');
+    cell.setAttribute('aria-label','Row '+(1+Math.floor(i/3))+', column '+(1+i%3)+': '+names[n]);
+  });
+  handles.forEach(button => {button.disabled = solved;});
+  get('progress').setAttribute('aria-label','Tray '+(level+1)+' of '+trays.length);
+  Array.from(get('progress').children).forEach((dot,i) => {
+    dot.className = i===level ? 'current' : i<level ? 'done' : '';
+  });
+  get('undo').disabled = history.length===0;
+  get('reset').disabled = history.length===0;
+  get('next').hidden = !solved;
+  const last = level===trays.length-1;
+  icon(get('next'),last?'again':'next');
+  get('next').setAttribute('aria-label',last?'Play again':'Next tray');
+  get('status').textContent = solved ? (last?'All trays sorted. Play again.':'Tray sorted. Next tray ready.') : 'Tray '+(level+1)+'. Turns '+history.length+'.';
+  if (solved) get('next').focus({preventScroll:true});
+}
+function rotate(i) {
+  if (stamps===goal) return;
+  history.push(stamps);
+  const group = pivots[i], after = [...stamps];
+  group.forEach((from,j) => {after[group[(j+1)%4]]=stamps[from];});
+  stamps = after.join('');
+  render(group);
+}
+function start(i) {level=i; stamps=trays[i]; history=[]; render();}
+get('reset').onclick = () => start(level);
+get('undo').onclick = () => {if(history.length){stamps=history.pop(); render();}};
+get('next').onclick = () => {start((level+1)%trays.length);handles[0].focus({preventScroll:true});};
+document.addEventListener('keydown',event => {
+  if(!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey && /^[1-4]$/.test(event.key)) rotate(Number(event.key)-1);
+});
+start(0);
+</script>
+</body>
+</html>
